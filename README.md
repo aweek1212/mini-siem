@@ -1,8 +1,8 @@
 # mini-siem: 보안 로그 수집·탐지 플랫폼
 
-"인프라 설계 및 구축" 최종 과제.
+"인프라 설계 및 구축" 최종 과제. Solid Cloud(CloudStack) 위에 VM 8대로 만드는 작은 SIEM이다.
 
-공개 저장소: https://github.com/aweek1212/mini-siem Solid Cloud(CloudStack) 위에 VM 8대로 만드는 작은 SIEM이다.
+공개 저장소: https://github.com/aweek1212/mini-siem
 1순위는 보안·규제, 2순위는 가용성이다.
 
 - 수집: Grafana Alloy가 모든 VM의 로그를 SIEM 두 대에 동시에 보낸다(이중 쓰기).
