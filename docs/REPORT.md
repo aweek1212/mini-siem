@@ -44,7 +44,7 @@ Dec 11, 2026 · @위크
 
 ## 아키텍처
 
-&#91;embedded content: 미니 SIEM 아키텍처 · VM 8대, 외부 포트 2개\]
+&#91;embedded content: 미니 SIEM 아키텍처 · VM 8대, 외부 포트 1개(Bastion SSH)\]
 
 모든 VM의 Alloy는 같은 로그를 VIP의 3101번(siem01)과 3102번(siem02)으로 두 번 보내고, Nginx가 mTLS로 에이전트를 확인한 뒤 각 SIEM으로 넘긴다. 그림에는 web01·web02만 화살표로 그렸지만 bastion·lb·siem도 같은 방식으로 자기 로그를 보낸다.
 
@@ -196,7 +196,7 @@ mini-siem/
 
 - CloudStack API 키는 `TF_VAR_api_key`, `TF_VAR_secret_key` 환경 변수로만 넣는다. 변수에 `sensitive = true`를 건다.
 - Grafana 관리자 비밀번호, 알림 웹훅 주소, mTLS 키도 환경 변수나 로컬 파일로 넣고 `.gitignore`로 막는다. 리포트 캡처에서는 마스킹한다.
-- tfstate에는 비밀 값이 평문으로 남으므로 로컬 backend를 쓰고 저장소와 압축 파일에서 뺀다. 제출 직전에 `gitleaks detect`와 압축 파일 목록(`unzip -l`)으로 한 번 더 확인한다.
+- tfstate에는 비밀 값이 평문으로 남으므로 로컬 backend를 쓰고 저장소와 압축 파일에서 뺀다. 제출 직전에 `시크릿 스캔과` 압축 파일 목록(`unzip -l`)으로 한 번 더 확인한다.
 
 **정적 분석**: 설계상 품질 게이트는 아래 네 가지다(pre-commit·제출 전 스크립트). 이번 제출에서 실제 실행한 것은 terraform fmt·validate와 Trivy config이며, 결과는 아래 '정적 분석 실행 결과'에 정리했다. checkov·tflint·gitleaks는 환경에 설치돼 있지 않아 대안으로 둔다.
 
@@ -231,7 +231,7 @@ CloudStack provider는 AWS만큼 룰이 많지 않아 놓치는 항목이 있다
 
 ## 측정 계획
 
-측정 항목은 9개이고, 모두 "스크립트 실행 → 수치 → 요구사항 표와 비교" 순서로 남긴다. 결과는 `docs/measurements.md`에 표로, 근거는 Grafana 캡처와 스크립트 출력으로 남긴다.
+측정 항목은 9개이고, 모두 "스크립트 실행 → 수치 → 요구사항 표와 비교" 순서로 남긴다. 결과는 `evidence/measurements-20261213.txt`에 표로, 근거는 스크립트 출력(evidence/)으로 남긴다.
 
 | 항목 | 방법 | 도구 | 보는 값 | 목표 |
 | --- | --- | --- | --- | --- |
@@ -385,20 +385,20 @@ attack01은 시험 전용이라 상시 과금에서 제외했다. 운영분은 �
 | --- | --- | --- | --- |
 | 기획·요구사항 | 8 | 보안·규제 1순위, 가용성 2순위와 그 이유, 수치 요구사항 19개와 근거 | 리포트 1장, 요구사항 표 |
 | 인프라 설계 | 20 | 1\~7주차 요소 전부 사용: Keepalived VIP, Nginx LB, Loki 결과 캐시, Isolated Network와 최소 개방, Prometheus·Grafana, TLS·mTLS·시크릿 관리 | 아키텍처 다이어그램, 보안 그룹 표, 컴포넌트 비교표 |
-| 구축·재현성 | 12 | Terraform 모듈 + cloud-init로 전체 구성, destroy → apply 재현 시간 측정, 정적 분석 4종 | apply 로그, 재현 시간, 정적 분석 전·후 표 |
-| 검증·수치 | 15 | 부하(수집·조회), 페일오버 2종, SLO 2개, RPO·RTO, 비용 환산 | `docs/measurements.md`, Grafana 캡처 |
-| 보안 | 10 | 외부 포트 2개, mTLS 수집, 키 전용 SSH, 무결성 해시, append-only 백업, gitleaks 0건 | 포트 스캔 결과, 보안 그룹 표, 검사 스크립트 출력 |
-| AI 활용 | 8 | 설계·지침을 먼저 정하고 AI에게 맡긴 범위를 적음. 생성물마다 확인 방법(plan, 정적 분석, 실측)과 고친 점을 기록 | `ai-log.md` (날짜, 요청, 결과, 검증, 수정) |
+| 구축·재현성 | 12 | Terraform 모듈 + cloud-init로 전체 구성, destroy 후 재배포로 재현성 확인, fmt·validate·Trivy 정적 분석 | apply 로그, evidence/terraform-validate.txt, evidence/static-analysis.txt |
+| 검증·수치 | 15 | 부하(수집·조회), 페일오버 2종, SLO 2개, RPO·RTO, 비용 환산 | `evidence/measurements-20261213.txt`, evidence/m2-vip-probe-20261213.csv |
+| 보안 | 10 | 외부 포트 1개(Bastion SSH, nmap 확인), TLS+basic auth 수집, 키 전용 SSH, Bastion 출발지 10.0.0.10/32, 무결성 해시 검증, tar+sha256 백업, gitleaks 0건 | 방화벽(보안 그룹) 표, evidence/portscan·static-analysis·gitleaks, scripts/verify-integrity.sh |
+| AI 활용 | 8 | 설계·지침을 먼저 정하고 AI에게 맡긴 범위를 적음. 생성물마다 확인 방법(plan, 정적 분석, 실측)과 고친 점을 기록 | `ai-log.md` (요청, AI가 한 것, 결과, 검증, 수정) |
 | 창의·상용화 | 7 | Detection as Code(탐지 규칙을 코드로 관리하고 시험 데이터로 검사), MITRE ATT&CK 매핑, 중소기업용 저비용 SIEM 상품화 아이디어(호스트당 월 비용 산정) | 리포트 마지막 장 |
-| 시나리오 대응 | 20 | 시나리오 3개, 각각 재현 → 탐지 → 대응 → 개선 → 재측정, 포스트모템 | `docs/postmortem-*.md`, 개선 전·후 수치 |
-| 가산점 | +2 | 공개 GitHub 저장소, README에 주소 | 공개 전 gitleaks로 전체 이력 검사 |
+| 시나리오 대응 | 20 | 시나리오 3개, 각각 재현 → 탐지 → 대응 → 개선 → 재측정, 포스트모템 | `evidence/scenario2-20261213.txt`, 개선 전·후 수치 |
+| 가산점 | +2 | 공개 GitHub 저장소, README에 주소 | github.com/aweek1212/mini-siem (git 이력 gitleaks 0건) |
 
 **제출 전 체크리스트**
 
-- [ ] 압축 파일 이름 `학번_이름_최종과제.zip`, 리포트 PDF와 Markdown, 코드 전체, 캡처 포함
+- [ ] 압축 파일 이름 `학번_이름_최종과제.zip`, 리포트 PDF와 Markdown, 코드 전체, evidence 포함
 - [ ] `unzip -l`에 `.tfvars`, `.tfstate`, `.terraform/`, `*.pem`, `.env`가 없음
-- [ ] `gitleaks detect` 0건, 캡처 속 IP 외 비밀 값 마스킹
-- [ ] 사용한 오픈소스(Loki, Alloy, Grafana, Prometheus, Alertmanager, Nginx, Keepalived, fail2ban, restic, Hydra)의 라이선스와 출처 표기
+- [ ] `시크릿 스캔` 0건: 실제 키·tfstate·tfvars·.env 없음
+- [ ] 사용한 오픈소스(Loki, Alloy, Grafana, Prometheus, Alertmanager, Nginx, Keepalived, fail2ban, auditd, Hydra)의 라이선스와 출처 표기
 - [ ] `ai-log.md` 작성
 
 ## 일정
