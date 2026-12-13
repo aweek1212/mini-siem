@@ -1,0 +1,62 @@
+# 탐지 규칙. 저장소에서 코드로 관리한다 (Detection as Code).
+groups:
+  - name: ssh-auth
+    interval: 15s
+    rules:
+      - alert: SSHBruteForce
+        expr: |
+          sum by (src_ip, host) (
+            count_over_time({job="auth"} |= "Failed password" | regexp `from (?P<src_ip>\d+\.\d+\.\d+\.\d+) port` [5m])
+          ) >= 10
+        labels:
+          severity: high
+          mitre: T1110.001
+        annotations:
+          summary: "SSH 무차별 대입: {{ $labels.src_ip }} -> {{ $labels.host }} (5분간 {{ $value }}회 실패)"
+          runbook: "docs/runbook.md#ssh-brute-force"
+
+      - alert: SSHPasswordSpray
+        expr: |
+          count by (src_ip) (
+            sum by (src_ip, user) (
+              count_over_time({job="auth"} |= "Failed password" | regexp `Failed password for (invalid user )?(?P<user>\S+) from (?P<src_ip>\d+\.\d+\.\d+\.\d+) port` [5m])
+            )
+          ) >= 5
+        labels:
+          severity: high
+          mitre: T1110.003
+        annotations:
+          summary: "패스워드 스프레이: {{ $labels.src_ip }} 가 5분간 계정 {{ $value }}개에 실패"
+          runbook: "docs/runbook.md#password-spray"
+
+      - alert: SSHLoginFromAttackSource
+        expr: |
+          sum by (src_ip, host) (
+            count_over_time({job="auth"} |= "Accepted password" | regexp `from (?P<src_ip>\d+\.\d+\.\d+\.\d+) port` [5m])
+          ) > 0
+          and on (src_ip)
+          sum by (src_ip) (
+            count_over_time({job="auth"} |= "Failed password" | regexp `from (?P<src_ip>\d+\.\d+\.\d+\.\d+) port` [10m])
+          ) >= 10
+        labels:
+          severity: critical
+          mitre: T1078
+        annotations:
+          summary: "대입 실패 뒤 로그인 성공: {{ $labels.src_ip }} -> {{ $labels.host }}"
+          runbook: "docs/runbook.md#compromised-account"
+
+  - name: log-pipeline
+    interval: 15s
+    rules:
+      # 에이전트 중단 감지(T1562.006)는 로그량이 아니라 에이전트 헬스로 본다.
+      # → Prometheus 의 AgentDown(up{job="alloy"}==0) 규칙(slo-rules.yml)으로 이동.
+
+      - alert: LogTampering
+        expr: |
+          sum by (host) (count_over_time({job="audit"} |= "type=SYSCALL" |~ `key="(logtamper|agenttamper)"` [5m])) > 0
+        labels:
+          severity: critical
+          mitre: T1070.002
+        annotations:
+          summary: "{{ $labels.host }} 에서 로그 파일 또는 수집 에이전트 설정 변경 감지"
+          runbook: "docs/runbook.md#log-tampering"

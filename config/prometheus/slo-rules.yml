@@ -1,0 +1,46 @@
+# 수집 파이프라인 SLI와 SLO 알림 (13주차 방식)
+groups:
+  - name: siem-sli
+    rules:
+      # 에이전트가 보낸 줄 수와 버린 줄 수
+      - record: siem:agent_sent_lines:rate5m
+        expr: sum(rate(loki_write_sent_entries_total[5m]))
+      - record: siem:agent_dropped_lines:rate5m
+        expr: sum(rate(loki_write_dropped_entries_total[5m]))
+      # 수집 성공률 SLI (목표 0.995)
+      - record: siem:ingest_success:ratio5m
+        expr: |
+          1 - (
+            siem:agent_dropped_lines:rate5m
+            / clamp_min(siem:agent_sent_lines:rate5m + siem:agent_dropped_lines:rate5m, 1e-9)
+          )
+      # SIEM 노드별 수신량 (lines/s)
+      - record: siem:loki_received_lines:rate1m
+        expr: sum by (host) (rate(loki_distributor_lines_received_total[1m]))
+
+  - name: siem-slo-alerts
+    rules:
+      - alert: IngestSLOBurnRateHigh
+        # 오류 예산(0.5%)을 14.4배 속도로 쓰는 중
+        expr: (1 - siem:ingest_success:ratio5m) > (14.4 * 0.005)
+        for: 2m
+        labels:
+          severity: high
+        annotations:
+          summary: "수집 성공률 SLO 오류 예산이 빠르게 소진 중"
+      - alert: HostDown
+        expr: up{job="node"} == 0
+        for: 1m
+        labels:
+          severity: high
+        annotations:
+          summary: "{{ $labels.host }} node_exporter 응답 없음"
+      - alert: AgentDown
+        expr: up{job="alloy"} == 0
+        for: 2m
+        labels:
+          severity: high
+          mitre: T1562.006
+        annotations:
+          summary: "{{ $labels.host }} 에서 로그 수집 에이전트(Alloy) 응답 없음 (중지/차단 의심)"
+          runbook: "docs/runbook.md#log-source-silent"

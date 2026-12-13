@@ -1,0 +1,65 @@
+// 로그 수집 에이전트. 같은 로그를 SIEM 두 대에 따로 보낸다(이중 쓰기).
+// loki.write 가 둘이라 한쪽이 죽어도 다른 쪽 전송은 막히지 않는다.
+
+local.file_match "logs" {
+  path_targets = [
+    {__path__ = "/var/log/auth.log", job = "auth"},
+    {__path__ = "/var/log/syslog", job = "syslog"},
+    {__path__ = "/var/log/audit/audit.log", job = "audit"},
+    {__path__ = "/var/log/nginx/*.log", job = "nginx"},
+  ]
+}
+
+loki.source.file "logs" {
+  targets    = local.file_match.logs.targets
+  forward_to = [loki.process.common.receiver]
+}
+
+loki.process "common" {
+  stage.static_labels {
+    values = {
+      host = "${host}",
+      role = "${role}",
+    }
+  }
+
+  // 비밀번호·토큰처럼 보이는 값은 보내기 전에 가린다.
+  stage.replace {
+    expression = "(?i)(?:password|passwd|token|secret|api[_-]?key)\\s*[=:]\\s*(\\S+)"
+    replace    = "<redacted>"
+  }
+
+  forward_to = [loki.write.siem01.receiver, loki.write.siem02.receiver]
+}
+
+loki.write "siem01" {
+  endpoint {
+    url = "https://${vip}:3101/loki/api/v1/push"
+
+    basic_auth {
+      username      = "agent"
+      password_file = "/etc/alloy/push.pass"
+    }
+
+    tls_config {
+      ca_file     = "/etc/alloy/ca.crt"
+      min_version = "TLS12"
+    }
+  }
+}
+
+loki.write "siem02" {
+  endpoint {
+    url = "https://${vip}:3102/loki/api/v1/push"
+
+    basic_auth {
+      username      = "agent"
+      password_file = "/etc/alloy/push.pass"
+    }
+
+    tls_config {
+      ca_file     = "/etc/alloy/ca.crt"
+      min_version = "TLS12"
+    }
+  }
+}

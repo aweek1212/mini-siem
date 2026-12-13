@@ -1,0 +1,40 @@
+$ trivy --version
+Version: 0.76.2
+
+$ trivy config terraform/ --severity CRITICAL,HIGH,MEDIUM,LOW
+2026-12-13T19:28:50+09:00	INFO	[misconfig] Misconfiguration scanning is enabled
+2026-12-13T19:28:50+09:00	INFO	[checks-client] Need to update the checks bundle
+2026-12-13T19:28:50+09:00	INFO	[checks-client] Downloading the checks bundle...
+234.57 KiB / 234.57 KiB [--------------------------------------------------------->] 100.00% ? p/s ?234.57 KiB / 234.57 KiB [---------------------------------------------] 100.00% 125.93 MiB p/s 200ms2026-12-13T19:28:52+09:00	INFO	[terraform scanner] Scanning root module	file_path="."
+2026-12-13T19:28:52+09:00	WARN	[terraform parser] Variable values were not found in the environment or variable files. Evaluating may not work correctly.	module="root" variables="admin_ssh_public_key, api_key, secret_key"
+2026-12-13T19:28:52+09:00	INFO	Detected config files	num=1
+
+Report Summary
+
+┌────────┬───────────┬───────────────────┐
+│ Target │   Type    │ Misconfigurations │
+├────────┼───────────┼───────────────────┤
+│ .      │ terraform │         0         │
+└────────┴───────────┴───────────────────┘
+Legend:
+- '-': Not scanned
+- '0': Clean (no security findings detected)
+
+
+📣 [34mNotices:[0m
+  - Version 0.77.0 of Trivy is now available, current version is 0.76.2
+
+To suppress version checks, run Trivy scans with the --skip-version-check flag
+
+exit=0
+
+--- JSON 요약 (trivy config terraform/ --format json) ---
+Target "." : Successes 52, Failures 0  (CRITICAL 0 / HIGH 0 / MEDIUM 0 / LOW 0)
+
+--- 해석 ---
+- Trivy 의 Terraform 검사 규칙은 AWS·Azure·GCP 등 주요 클라우드 리소스 대상이다. cloudstack_* 리소스용 규칙은 없어서 방화벽·포트포워딩은 검사되지 않았다(0건 = 문제없음이 아니라 해당 규칙 없음).
+- 수동 확인: terraform/network.tf 의 cloudstack_firewall.bastion_ssh 는 cidr_list = [var.admin_cidr], 기본값 "0.0.0.0/0" 이다.
+  공용 포트 2222 → Bastion 22 (cloudstack_port_forward.bastion_ssh). 즉 Bastion SSH 가 모든 출발지에 열려 있다.
+  근거: 수업 자료상 VPN 을 지나면 발신 주소가 재작성되어 VPN 대역으로 좁힐 수 없음(variables.tf 설명). 보완: 키 인증 전용(비밀번호 인증 꺼짐), 외부 노출 포트는 이것 하나.
+  개선: 재작성된 발신 주소가 확인되면 admin_cidr 를 /32 로 좁힌다.
+조치: admin_cidr 기본값을 10.0.0.10/32 로 좁힘(코드 반영, 운영 인스턴스는 유지). 근거: Bastion auth.log 의 SSH 접속 출발지가 모두 10.0.0.10(347건).

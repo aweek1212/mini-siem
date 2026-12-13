@@ -1,0 +1,48 @@
+# 시나리오 2 — siem01 장애 중 탐지·수집 무중단 (2026-12-13)
+T_load=2026-12-13T03:10:57Z  web01 loadgen 200 lines/s x 300s
+## baseline (T=2026-12-13T03:11:07Z)  loki_distributor_lines_received_total 합계
+siem01 8170
+siem02 8302
+T_fail=2026-12-13T03:11:17Z  siem01 서비스 6개 systemctl stop
+T_atk=2026-12-13T03:12:32Z  attack01 -> web02 hydra
+T0=2026-12-13T03:12:33Z  (알림 수신 시각과 비교해 탐지 지연을 잰다)
+== 192.168.10.32 무차별 대입 (testuser)
+1 of 1 target successfully completed, 1 valid password found
+Hydra (https://github.com/vanhauser-thc/thc-hydra) finished at 2026-12-13 03:12:43
+== 192.168.10.32 패스워드 스프레이 (여러 계정 x 비번 1개)
+[DATA] attacking ssh://192.168.10.32:22/
+1 of 1 target completed, 0 valid password found
+Hydra (https://github.com/vanhauser-thc/thc-hydra) finished at 2026-12-13 03:12:49
+기대: SSHBruteForce, SSHPasswordSpray 알림이 60초 안에 뜬다.
+T_atk_end=2026-12-13T03:12:49Z
+## sink 발췌 (T_fail 이후, 장애 중)
+{"received_utc": "2026-12-13T03:12:36.830363+00:00", "status": "firing", "alertname": "HostDown", "labels": {"alertname": "HostDown", "host": "siem01", "instance": "192.168.10.21:9100", "job": "node", "severity": "high", "siem": "siem02"}, "startsAt": "2026-12-13T03:12:31.818Z", "summary": "siem01 node_exporter 응답 없음"}
+{"received_utc": "2026-12-13T03:13:03.419346+00:00", "status": "firing", "alertname": "SSHBruteForce", "labels": {"alertname": "SSHBruteForce", "host": "web02", "mitre": "T1110.001", "severity": "high", "src_ip": "192.168.10.99"}, "startsAt": "2026-12-13T03:12:58.406Z", "summary": "SSH 무차별 대입: 192.168.10.99 -> web02 (5분간 19회 실패)"}
+{"received_utc": "2026-12-13T03:13:03.420582+00:00", "status": "firing", "alertname": "SSHPasswordSpray", "labels": {"alertname": "SSHPasswordSpray", "mitre": "T1110.003", "severity": "high", "src_ip": "192.168.10.99"}, "startsAt": "2026-12-13T03:12:58.406Z", "summary": "패스워드 스프레이: 192.168.10.99 가 5분간 계정 6개에 실패"}
+{"received_utc": "2026-12-13T03:13:03.420882+00:00", "status": "firing", "alertname": "SSHLoginFromAttackSource", "labels": {"alertname": "SSHLoginFromAttackSource", "host": "web02", "mitre": "T1078", "severity": "critical", "src_ip": "192.168.10.99"}, "startsAt": "2026-12-13T03:12:58.406Z", "summary": "대입 실패 뒤 로그인 성공: 192.168.10.99 -> web02"}
+{"received_utc": "2026-12-13T03:13:36.827342+00:00", "status": "firing", "alertname": "AgentDown", "labels": {"alertname": "AgentDown", "host": "siem01", "instance": "192.168.10.21:12345", "job": "alloy", "mitre": "T1562.006", "severity": "high", "siem": "siem02"}, "startsAt": "2026-12-13T03:13:31.818Z", "summary": "siem01 에서 로그 수집 에이전트(Alloy) 응답 없음 (중지/차단 의심)"}
+## 장애 중 카운터 (T=2026-12-13T03:13:49Z)
+siem01 (정지 중) 응답없음
+siem02 41472
+T_recover=2026-12-13T03:13:51Z  siem01 서비스 6개 systemctl start
+## sink 발췌 (T_recover 이후)
+{"received_utc": "2026-12-13T03:14:17.249213+00:00", "status": "resolved", "alertname": "HostDown", "labels": {"alertname": "HostDown", "host": "siem01", "instance": "192.168.10.21:9100", "job": "node", "severity": "high", "siem": "siem02"}, "startsAt": "2026-12-13T03:12:31.818Z", "summary": "siem01 node_exporter 응답 없음"}
+{"received_utc": "2026-12-13T03:14:31.825910+00:00", "status": "resolved", "alertname": "AgentDown", "labels": {"alertname": "AgentDown", "host": "siem01", "instance": "192.168.10.21:12345", "job": "alloy", "mitre": "T1562.006", "severity": "high", "siem": "siem02"}, "startsAt": "2026-12-13T03:13:31.818Z", "summary": "siem01 에서 로그 수집 에이전트(Alloy) 응답 없음 (중지/차단 의심)"}
+## 부하 종료 후 (T=2026-12-13T03:16:41Z), loadgen 출력: sent about 59400 lines at 200/s target
+== siem01
+received_total 58529
+web01 loadgen 줄 수, 30초 구간(끝 시각 기준):
+03:11:00 220 03:11:30 5980 03:12:00 6000 03:12:30 6000 03:13:00 5830 03:13:30 5970 03:14:00 6000 03:14:30 6000 03:15:00 5958 03:15:30 5888 03:16:00 5554 TOTAL 59400 
+== siem02
+received_total 68731
+web01 loadgen 줄 수, 30초 구간(끝 시각 기준):
+03:11:00 220 03:11:30 5980 03:12:00 6000 03:12:30 6000 03:13:00 5830 03:13:30 5970 03:14:00 6000 03:14:30 6000 03:15:00 5958 03:15:30 5888 03:16:00 5554 TOTAL 59400 
+## 결론
+1) 장애 중 공격 탐지: siem01 정지 상태에서 siem02 가 SSHBruteForce(web02, src 192.168.10.99) 탐지. T_atk 03:12:32Z -> 수신 03:13:03.42Z, 지연 약 31초. 같은 시각 SSHPasswordSpray, SSHLoginFromAttackSource 도 수신.
+2) 노드 장애 자체 탐지: HostDown(siem01) 수신 03:12:36.83Z (T_fail+80초, for:1m), AgentDown(siem01) 수신 03:13:36.83Z (T_fail+140초, for:2m).
+   복구: T_recover 03:13:51Z -> HostDown resolved 03:14:17.25Z(+26초), AgentDown resolved 03:14:31.83Z(+41초).
+3) 중복 없음: T_fail 이후 sink 의 각 알림(firing/resolved)이 1건씩. 2노드 Alertmanager 클러스터 중복 억제 정상.
+4) 수집 무중단: siem02 received_total 8302 -> 41472(장애 중, 03:13:49Z) -> 68731. 장애 구간(03:11:17~03:13:51)의 30초 구간에도 web01 loadgen 줄이 5830~6000건씩 끊김 없이 저장. 총 59400건 = loadgen 송신 59400건(누락 0).
+   siem01 은 정지 중 0건 수신(응답 없음). 복구 뒤 장애 구간도 채워져(Alloy 재전송으로 추정) siem01 에도 59400건 전부 있음.
+   (siem01 received_total 8170 -> 58529 는 Loki 재시작으로 카운터가 0부터 다시 센 값이라 단순 비교 불가)
+5) 복구 확인: siem01 서비스 6개 active, HostDown/AgentDown resolved 수신.

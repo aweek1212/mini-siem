@@ -1,0 +1,11 @@
+$ terraform version
+Terraform v1.16.4
+on darwin_arm64
+
+$ terraform fmt -check -recursive
+exit=0
+---VALIDATE---
+$ terraform validate
+Success! The configuration is valid.
+
+exit=0

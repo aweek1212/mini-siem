@@ -1,0 +1,14 @@
+# 사람이 로그인한 세션(auid >= 1000)이 로그를 지우거나 설정을 건드리면 기록한다.
+# rsyslog 같은 데몬은 auid가 없어 제외되고, 로그인 시 기록되는 wtmp/lastlog 같은
+# 정상 append 도 제외된다(삭제·이동·절단만 본다) → 평소·로그인 때는 조용하다.
+# 로그 삭제·이동·이름변경 (T1070.002 Clear Logs)
+-a always,exit -F arch=b64 -S unlink,unlinkat,rename,renameat,renameat2 -F dir=/var/log -F auid>=1000 -F auid!=unset -k logtamper
+# 핵심 로그 파일 내용 변조(비우기 ": >", truncate, 직접 쓰기).
+# 파일 경로로 감시하므로 ftruncate(fd 기반)·openat(O_TRUNC) 도 열기 단계에서 걸린다.
+# rsyslog/auditd 데몬은 auid 가 없어 제외되고, 사람(auid>=1000)이 건드릴 때만 뜬다.
+-a always,exit -F arch=b64 -F path=/var/log/auth.log -F perm=wa -F auid>=1000 -F auid!=unset -k logtamper
+-a always,exit -F arch=b64 -F path=/var/log/syslog -F perm=wa -F auid>=1000 -F auid!=unset -k logtamper
+-a always,exit -F arch=b64 -F path=/var/log/audit/audit.log -F perm=wa -F auid>=1000 -F auid!=unset -k logtamper
+# 수집 에이전트 설정 변경 (데몬은 auid 없음 → 사람이 건드릴 때만)
+-a always,exit -F arch=b64 -F dir=/etc/alloy -F perm=wa -F auid>=1000 -F auid!=unset -k agenttamper
+-a always,exit -F arch=b64 -S execve -F path=/usr/bin/systemctl -F auid>=1000 -F auid!=unset -k svcctl

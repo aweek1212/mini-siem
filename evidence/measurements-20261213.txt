@@ -1,0 +1,56 @@
+# 측정 3종 (2026-12-13)
+## M1 수집 부하·SLO — web01·web02 동시, 단계별 60초, 값은 siem02 Prometheus
+### RATE=500  T_start=2026-12-13T03:58:07Z
+T_end=2026-12-13T03:59:14Z
+loadgen web01: sent about 30000 lines at 500/s target
+loadgen web02: sent about 30000 lines at 500/s target
+ingest_success:ratio5m = 1
+loki_received_lines:rate1m = 1005.511111111111 983.3777777777776
+agent_dropped_lines:rate5m = 0
+### RATE=1000  T_start=2026-12-13T03:59:17Z
+T_end=2026-12-13T04:00:22Z
+loadgen web01: sent about 54000 lines at 1000/s target
+loadgen web02: sent about 55000 lines at 1000/s target
+ingest_success:ratio5m = 1
+loki_received_lines:rate1m = 1864.8666666666663 1829.622222222222
+agent_dropped_lines:rate5m = 0
+### RATE=2000  T_start=2026-12-13T04:00:24Z
+T_end=2026-12-13T04:01:30Z
+loadgen web01: sent about 54000 lines at 2000/s target
+loadgen web02: sent about 56000 lines at 2000/s target
+ingest_success:ratio5m = 1
+loki_received_lines:rate1m = 1873.6666666666665 1871.3555555555554
+agent_dropped_lines:rate5m = 0
+### M1 저장 확인 (03:57:30~04:02:30 의 loadgen 줄, 양 노드 Loki)
+siem01: web01 138000, web02 141000 / siem02: web01 138000, web02 141000
+송신 합계: web01 30000+54000+54000=138000, web02 30000+55000+56000=141000 → 두 노드 모두 누락 0
+### M1 결론
+- ingest_success:ratio5m 전 단계 1.0 (목표 0.995 유지), agent_dropped_lines 0 — 측정 범위에서 drop 시작점 없음.
+- 한계는 SIEM 이 아니라 부하 생성기: loadgen(sh+logger) 가 호스트당 약 900 lines/s 에서 포화(1000·2000 목표 모두 실제 약 54000~56000줄/60초).
+- 실측 최대 처리량: 두 호스트 합계 약 1870 lines/s (각 Loki 의 rate1m 1873/1871), 이때도 손실 0.
+
+## M2 LB(Keepalived VIP) 페일오버 — bastion 에서 https://192.168.10.10/ 를 약 0.2초 간격 probe (--max-time 1)
+사전: VIP 응답 302, VIP 보유 lb01
+T_stop=2026-12-13T04:02:23Z  lb01 keepalived stop   (+3초: VIP lb01=없음, lb02=보유)
+T_start=2026-12-13T04:02:42Z lb01 keepalived start  (종료 시: VIP lb01=보유, lb02=없음 → 선점 복귀)
+probe 181건: 302 180건, 연결불가(000) 1건 (04:02:24.987 에 1초 타임아웃으로 끝난 요청)
+  직전 성공 04:02:23.772 → 실패 요청 시작 약 23.99 → 다음 성공 04:02:25.212
+  ⇒ lb01→lb02 VIP 전환 중 연결불가 약 1.0~1.2초 (연속 실패 1회)
+  lb02→lb01 복귀(04:02:42 이후): 연결불가 0건
+원자료: evidence/m2-vip-probe-20261213.csv (시각,HTTP코드)
+
+## M3 백업 RPO/RTO — siem01 Loki
+방식(scripts/backup.sh): siem01 /var/lib/loki 를 tar.gz 로 떠서 bastion /srv/backup 에 0444 로 저장 + sha256 + meta. 리포에 주기(cron/timer) 설정 없음 → 수동 백업, RPO = 장애 시각 - 마지막 백업 시각.
+실행 메모: bastion 에는 siem01 접속 키가 없어 스크립트와 같은 명령을 맥에서 ssh 파이프로 실행(내용 동일).
+T_backup=2026-12-13T04:03:24Z  siem01-20261213T040324Z.tar.gz (9,743,173 bytes, 314 항목), sha256 OK, gzip -t OK
+  (tar 경고 1건: loki/wal/00000239 읽는 중 변경 — Loki 가동 중 백업)
+복원(scripts/restore.sh 와 같은 순서: 체크섬 확인 → loki stop → rm -rf /var/lib/loki → tar 풀기 → chown → loki start)
+T_restore_start=2026-12-13T04:03:45Z
+T_loki_started=2026-12-13T04:03:49Z
+T_query_ok=2026-12-13T04:04:00Z  (첫 쿼리 HTTP 200)  ⇒ RTO 15초
+T_ready=2026-12-13T04:04:45Z   (/ready = ready, ingester 안정화 포함 시 약 60초)
+복구 후 데이터 확인 (siem01 = siem02 와 동일):
+  M1 loadgen web01 138000 / web02 141000, 시나리오2 loadgen web01 59400
+RPO 실측: siem01 에서 04:03:21~04:03:50 구간 줄 466건 누락(siem01 639 vs siem02 1105, 04:03:24~04:04:24 1분 합계)
+  10초 구간 비교: 03:30 28 vs 153, 03:40 0 vs 100, 03:50 274 vs 515, 이후 구간은 동일.
+  ⇒ RPO ≈ 21초(T_backup→T_restore_start) + 정지 4초. 백업 이후 siem01 이 받은 로그는 사라졌지만 siem02 에 사본이 있어 서비스 관점 데이터 손실은 0.

@@ -1,0 +1,23 @@
+# 시나리오 3 — 침입 후 흔적 지우기(로그 변조, T1070.002) 재측정
+# 알림 수신 로그: bastion /var/log/alert-sink.log, 탐지 규칙: config/loki/rules.yml.tftpl LogTampering
+
+## 개선 내용
+- 오탐 원인: 감사 규칙 로드·부팅 때 남는 type=CONFIG_CHANGE 메타로그에도 key="logtamper" 문자열이 있어 전 호스트에서 알림.
+- 조치: LogQL 에 |= "type=SYSCALL" 추가 → 실제 파일 조작(시스템 콜) 이벤트만 센다.
+  변경 전: sum by (host) (count_over_time({job="audit"} |~ `key="(logtamper|agenttamper)"` [5m])) > 0
+  변경 후: sum by (host) (count_over_time({job="audit"} |= "type=SYSCALL" |~ `key="(logtamper|agenttamper)"` [5m])) > 0
+- siem01·siem02 Loki 룰 파일 교체 후 두 노드 모두 새 규칙 로드 확인(ruler API).
+
+## (가) 오탐 재측정 — lb01 감사 규칙 다시 읽기
+T0=2026-12-13T02:42:00Z  ssh lb01 'sudo augenrules --load'
+95초 뒤 alert-sink 의 host=lb01 LogTampering 신규: 0건
+같은 구간 Loki 에는 key="logtamper"/"agenttamper" 가 붙은 type=CONFIG_CHANGE 로그가 실제로 들어옴 → 새 규칙이 걸러냄.
+
+## (나) 탐지 재측정 — web01 syslog 비우기
+T0=2026-12-13T02:43:48Z  ssh web01 'sudo truncate -s 0 /var/log/syslog'  (직전 내용은 web01 /root 에 백업)
+수신: {"received_utc": "2026-12-13T02:44:04.371474+00:00", "status": "firing", "alertname": "LogTampering", "labels": {"alertname": "LogTampering", "host": "web01", "mitre": "T1070.002", "severity": "critical"}, "startsAt": "2026-12-13T02:43:59.353Z"}
+탐지 지연: 약 16초 (T0 → 수신)
+
+## 결론
+type=SYSCALL 한정으로 규칙 로드 시 오탐 0건, 실제 로그 변조는 16초 안에 탐지.
+지워진 로그는 Loki 두 대(siem01·siem02)에 이미 들어가 있어 중앙 사본으로 대조 가능(docs/runbook.md#log-tampering).

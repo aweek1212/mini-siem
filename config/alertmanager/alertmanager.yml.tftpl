@@ -1,0 +1,18 @@
+route:
+  receiver: default
+  group_by: [alertname, src_ip, host]
+  group_wait: 5s
+  group_interval: 1m
+  repeat_interval: 1h
+
+receivers:
+  - name: default
+    webhook_configs:
+      # Bastion의 알림 수신기. 수신 시각을 기록해 탐지 지연 측정에 쓴다.
+      - url: http://${bastion_ip}:9099/alert
+        send_resolved: true
+%{ if discord_webhook_url != "" ~}
+    discord_configs:
+      - webhook_url: ${discord_webhook_url}
+        send_resolved: true
+%{ endif ~}
